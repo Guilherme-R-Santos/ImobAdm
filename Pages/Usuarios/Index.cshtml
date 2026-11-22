@@ -1,0 +1,143 @@
+@page
+@model ImobAdm.Pages.Usuarios.IndexModel
+@{
+    ViewData["Title"] = "Usuários";
+}
+
+<div class="imob-panel">
+    <div class="panel-header">
+        <div>
+            <h1 class="panel-title">Usuários</h1>
+            <p class="panel-subtitle">Listagem de usuários</p>
+        </div>
+        <div class="panel-search">
+            <input type="search" class="imob-search" placeholder="Pesquisar..." data-filtro-tabela="#tabela" />
+        </div>
+        <a class="btn btn-imob" asp-page="/Usuarios/Index">Atualizar listagem</a>
+        <button type="button" class="btn btn-imob" data-bs-toggle="modal" data-bs-target="#modalCriar">Novo usuário</button>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table imob-table" id="tabela">
+            <thead>
+                <tr>
+                    <th style="width:60px">#</th>
+                    <th>Nome</th>
+                    <th>Login</th>
+                    <th>E-mail</th>
+                    <th style="width:120px">Situação</th>
+                    <th style="width:140px">Cadastro</th>
+                    <th style="width:200px" class="text-center">Ações</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var u in Model.Usuarios)
+                {
+                    <tr data-busca="@($"{u.Nome} {u.Login} {u.Email}".ToLowerInvariant())">
+                        <td>@u.Id</td>
+                        <td>@u.Nome</td>
+                        <td>@u.Login</td>
+                        <td>@(string.IsNullOrWhiteSpace(u.Email) ? "—" : u.Email)</td>
+                        <td>
+                            @if (u.Ativo)
+                            {
+                                <span class="badge-ativo">Ativo</span>
+                            }
+                            else
+                            {
+                                <span class="badge-inativo">Inativo</span>
+                            }
+                        </td>
+                        <td>@u.DataCadastro.ToString("dd/MM/yyyy")</td>
+                        <td class="text-center">
+                            <button type="button" class="btn btn-imob btn-imob-sm" data-bs-toggle="modal" data-bs-target="#modalEditar"
+                                    data-id="@u.Id" data-nome="@u.Nome" data-login="@u.Login" data-ativo="@(u.Ativo ? "true" : "false")">Editar</button>
+                            @if (u.Ativo && u.Id != Model.UsuarioLogadoId)
+                            {
+                                <form method="post" asp-page-handler="Inativar" asp-route-id="@u.Id" class="d-inline"
+                                      data-confirmar="Inativar o usuário &quot;@u.Login&quot;?">
+                                    <button type="submit" class="btn btn-imob-danger btn-imob-sm">Inativar</button>
+                                </form>
+                            }
+                        </td>
+                    </tr>
+                }
+                @if (Model.Usuarios.Count == 0)
+                {
+                    <tr><td colspan="7" class="text-center text-muted py-4">Nenhum usuário encontrado.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="modal fade" id="modalCriar" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" method="post" asp-page-handler="Criar" autocomplete="off">
+            <div class="modal-header">
+                <h2 class="modal-title">Novo usuário</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body">
+                <label class="imob-label" for="criarTipo">TIPO</label>
+                <select id="criarTipo" name="tipoId" class="form-select imob-input" required>
+                    <option value="">Selecione...</option>
+                    @foreach (var t in Model.Tipos)
+                    {
+                        <option value="@t.Id">@t.Nome</option>
+                    }
+                </select>
+
+                <label class="imob-label mt-3" for="criarNome">NOME</label>
+                <input id="criarNome" name="nome" class="form-control imob-input" maxlength="100" required />
+
+                <label class="imob-label mt-3" for="criarLogin">LOGIN</label>
+                <input id="criarLogin" name="login" class="form-control imob-input" maxlength="50" required />
+
+                <label class="imob-label mt-3" for="criarEmail">E-MAIL</label>
+                <input id="criarEmail" name="email" type="email" class="form-control imob-input" maxlength="254" />
+
+                <label class="imob-label mt-3" for="criarSenha">SENHA</label>
+                <input id="criarSenha" name="senha" type="password" class="form-control imob-input" maxlength="20" required autocomplete="new-password" />
+                <div class="form-text">De 8 a 20 caracteres, com maiúscula, minúscula, número e caractere especial.</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-imob-light" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-imob">Salvar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="modal fade" id="modalEditar" tabindex="-1" aria-hidden="true" data-preenche-modal>
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" method="post" asp-page-handler="Editar" autocomplete="off">
+            <div class="modal-header">
+                <h2 class="modal-title">Editar usuário</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" name="id" data-campo="id" />
+
+                <label class="imob-label" for="editarNome">NOME</label>
+                <input id="editarNome" name="nome" class="form-control imob-input" maxlength="100" required data-campo="nome" />
+
+                <label class="imob-label mt-3" for="editarLogin">LOGIN</label>
+                <input id="editarLogin" name="login" class="form-control imob-input" maxlength="50" required data-campo="login" />
+
+                <label class="imob-label mt-3" for="editarSenha">NOVA SENHA</label>
+                <input id="editarSenha" name="senha" type="password" class="form-control imob-input" maxlength="20" autocomplete="new-password" />
+                <div class="form-text">Deixe em branco para manter a senha atual.</div>
+
+                <div class="form-check mt-3">
+                    <input id="editarAtivo" name="ativo" type="checkbox" value="true" class="form-check-input" data-campo="ativo" />
+                    <label class="form-check-label" for="editarAtivo">Usuário ativo</label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-imob-light" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-imob">Salvar</button>
+            </div>
+        </form>
+    </div>
+</div>

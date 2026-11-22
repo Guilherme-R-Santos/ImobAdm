@@ -1,0 +1,122 @@
+@page "/Cadastros/{slug}"
+@model ImobAdm.Pages.Cadastros.IndexModel
+@{
+    ViewData["Title"] = Model.Definicao.Titulo;
+    var d = Model.Definicao;
+}
+
+<div class="imob-panel">
+    <div class="panel-header">
+        <div>
+            <h1 class="panel-title">@d.Titulo</h1>
+            <p class="panel-subtitle">Listagem de @d.Titulo.ToLowerInvariant()</p>
+        </div>
+        <div class="panel-search">
+            <input type="search" class="imob-search" placeholder="Pesquisar..." data-filtro-tabela="#tabela" />
+        </div>
+        <a class="btn btn-imob" asp-page="/Cadastros/Index" asp-route-slug="@d.Slug">Atualizar listagem</a>
+        <button type="button" class="btn btn-imob" data-bs-toggle="modal" data-bs-target="#modalCriar">Novo registro</button>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table imob-table" id="tabela">
+            <thead>
+                <tr>
+                    <th style="width:60px">#</th>
+                    <th>Nome</th>
+                    <th style="width:120px">Situação</th>
+                    <th style="width:140px">Cadastro</th>
+                    <th style="width:200px" class="text-center">Ações</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in Model.Itens)
+                {
+                    <tr data-busca="@(item.Nome?.ToLowerInvariant())">
+                        <td>@item.Id</td>
+                        <td>@item.Nome</td>
+                        <td>
+                            @if (!d.ListaInativos || item.Ativo)
+                            {
+                                <span class="badge-ativo">Ativo</span>
+                            }
+                            else
+                            {
+                                <span class="badge-inativo">Inativo</span>
+                            }
+                        </td>
+                        <td>@(item.DataCadastro is { Year: > 1 } cad ? cad.ToString("dd/MM/yyyy") : "—")</td>
+                        <td class="text-center">
+                            @if (d.Atualizar is not null)
+                            {
+                                <button type="button" class="btn btn-imob btn-imob-sm" data-bs-toggle="modal" data-bs-target="#modalEditar"
+                                        data-id="@item.Id" data-nome="@item.Nome">Editar</button>
+                            }
+                            @if (d.Inativar is not null && (!d.ListaInativos || item.Ativo))
+                            {
+                                <form method="post" asp-page-handler="Inativar" asp-route-slug="@d.Slug" asp-route-id="@item.Id" class="d-inline"
+                                      data-confirmar="Inativar &quot;@item.Nome&quot;?">
+                                    <button type="submit" class="btn btn-imob-danger btn-imob-sm">Inativar</button>
+                                </form>
+                            }
+                        </td>
+                    </tr>
+                }
+                @if (Model.Itens.Count == 0)
+                {
+                    <tr><td colspan="5" class="text-center text-muted py-4">Nenhum registro encontrado.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (d.Atualizar is null || d.Inativar is null)
+    {
+        <p class="text-muted small mb-0">
+            A ImobAPI ainda não oferece
+            @(d.Atualizar is null && d.Inativar is null ? "edição nem inativação" : d.Atualizar is null ? "edição" : "inativação")
+            para este cadastro.
+        </p>
+    }
+</div>
+
+<div class="modal fade" id="modalCriar" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" method="post" asp-page-handler="Criar" asp-route-slug="@d.Slug" autocomplete="off">
+            <div class="modal-header">
+                <h2 class="modal-title">Novo registro</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body">
+                <label class="imob-label" for="criarNome">NOME</label>
+                <input id="criarNome" name="nome" class="form-control imob-input" maxlength="100" required />
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-imob-light" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-imob">Salvar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@if (d.Atualizar is not null)
+{
+    <div class="modal fade" id="modalEditar" tabindex="-1" aria-hidden="true" data-preenche-modal>
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" asp-page-handler="Editar" asp-route-slug="@d.Slug" autocomplete="off">
+                <div class="modal-header">
+                    <h2 class="modal-title">Editar registro</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="id" data-campo="id" />
+                    <label class="imob-label" for="editarNome">NOME</label>
+                    <input id="editarNome" name="nome" class="form-control imob-input" maxlength="100" required data-campo="nome" />
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-imob-light" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-imob">Salvar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}

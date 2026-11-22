@@ -1,0 +1,33 @@
+@page
+@model LoginModel
+@{
+    ViewData["Title"] = "Login";
+}
+
+<div class="login-card">
+    <img src="~/Img/LogoImob.png" alt="Imob" class="login-logo" />
+    <h1 class="login-title">Bem-vindo!</h1>
+    <p class="login-subtitle">Faça login para continuar</p>
+
+    @if (!string.IsNullOrEmpty(Model.Aviso))
+    {
+        <div class="alert alert-warning py-2">@Model.Aviso</div>
+    }
+    @if (!string.IsNullOrEmpty(Model.Erro))
+    {
+        <div class="alert alert-danger py-2">@Model.Erro</div>
+    }
+
+    <form method="post" autocomplete="off">
+        <input type="hidden" name="returnUrl" value="@Request.Query["returnUrl"]" />
+        <label class="imob-label" asp-for="Login">USUÁRIO</label>
+        <input class="form-control imob-input" asp-for="Login" autofocus />
+        <span class="text-danger small" asp-validation-for="Login"></span>
+
+        <label class="imob-label mt-3" asp-for="Senha">SENHA</label>
+        <input class="form-control imob-input" asp-for="Senha" type="password" autocomplete="current-password" />
+        <span class="text-danger small" asp-validation-for="Senha"></span>
+
+        <button type="submit" class="btn btn-imob w-100 mt-4">ENTRAR</button>
+    </form>
+</div>

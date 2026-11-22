@@ -1,0 +1,130 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using ImobAdm.Models;
+using Microsoft.AspNetCore.Authentication;
+
+namespace ImobAdm.Services;
+
+public class ImobApiException(string message, HttpStatusCode? status = null, Exception? inner = null)
+    : Exception(message, inner)
+{
+    public HttpStatusCode? Status { get; } = status;
+}
+
+public sealed class SessaoExpiradaException() : Exception("Sessão expirada. Faça login novamente.");
+
+public sealed class ImobApiClient(HttpClient http, IHttpContextAccessor accessor)
+{
+    public const string TokenName = "access_token";
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public async Task<LoginResultado> LoginAsync(string login, string senha, CancellationToken ct = default)
+    {
+        // A ImobAPI expõe o login via GET com as credenciais na query string.
+        var url = $"Usuario/Login?login={Uri.EscapeDataString(login)}&senha={Uri.EscapeDataString(senha)}";
+        using var resp = await EnviarAsync(HttpMethod.Get, url, null, null, ct);
+        if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.BadRequest)
+            throw new ImobApiException("Usuário ou senha incorretos. Tente novamente.", resp.StatusCode);
+        await GarantirSucessoAsync(resp, ct);
+        var resultado = await resp.Content.ReadFromJsonAsync<LoginResultado>(Json, ct);
+        if (resultado is null || string.IsNullOrWhiteSpace(resultado.Token))
+            throw new ImobApiException("Resposta de autenticação inválida da ImobAPI.");
+        return resultado;
+    }
+
+    public async Task<UsuarioApi> ObterUsuarioPorLoginAsync(string login, string token, CancellationToken ct = default)
+    {
+        using var resp = await EnviarAsync(HttpMethod.Get, $"Usuario/ObterPorLogin/{Uri.EscapeDataString(login)}", null, token, ct);
+        await GarantirSucessoAsync(resp, ct);
+        return await resp.Content.ReadFromJsonAsync<UsuarioApi>(Json, ct)
+            ?? throw new ImobApiException("Não foi possível obter os dados do usuário.");
+    }
+
+    // A API só informa o perfil via 403 nas rotas restritas; reaproveita a sonda de administrador usada pelo Imob.
+    public async Task<bool> EhAdministradorAsync(string token, CancellationToken ct = default)
+    {
+        using var resp = await EnviarAsync(HttpMethod.Get, "Repasse/PorCobranca/0", null, token, ct);
+        if (resp.StatusCode == HttpStatusCode.OK) return true;
+        if (resp.StatusCode == HttpStatusCode.Forbidden) return false;
+        await GarantirSucessoAsync(resp, ct);
+        return false;
+    }
+
+    public async Task<List<T>> ListarAsync<T>(string url, CancellationToken ct = default)
+    {
+        using var resp = await EnviarComSessaoAsync(HttpMethod.Get, url, null, ct);
+        await GarantirSucessoAsync(resp, ct);
+        return await resp.Content.ReadFromJsonAsync<List<T>>(Json, ct) ?? [];
+    }
+
+    public async Task EnviarAsync(HttpMethod method, string url, object? body = null, CancellationToken ct = default)
+    {
+        using var resp = await EnviarComSessaoAsync(method, url, body, ct);
+        await GarantirSucessoAsync(resp, ct);
+    }
+
+    private async Task<HttpResponseMessage> EnviarComSessaoAsync(HttpMethod method, string url, object? body, CancellationToken ct)
+    {
+        var context = accessor.HttpContext ?? throw new InvalidOperationException("Sem contexto HTTP.");
+        var token = await context.GetTokenAsync(TokenName);
+        if (string.IsNullOrEmpty(token)) throw new SessaoExpiradaException();
+        var resp = await EnviarAsync(method, url, body, token, ct);
+        if (resp.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            resp.Dispose();
+            throw new SessaoExpiradaException();
+        }
+        return resp;
+    }
+
+    private async Task<HttpResponseMessage> EnviarAsync(HttpMethod method, string url, object? body, string? token, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(method, url);
+        if (!string.IsNullOrEmpty(token)) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (body is not null) req.Content = JsonContent.Create(body, options: Json);
+        try
+        {
+            return await http.SendAsync(req, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            throw new ImobApiException("Não foi possível conectar à ImobAPI. Verifique se ela está em execução.", null, ex);
+        }
+    }
+
+    private static async Task GarantirSucessoAsync(HttpResponseMessage resp, CancellationToken ct)
+    {
+        if (resp.IsSuccessStatusCode) return;
+        var corpo = (await resp.Content.ReadAsStringAsync(ct)).Trim();
+        throw new ImobApiException(MensagemDeErro(resp.StatusCode, corpo), resp.StatusCode);
+    }
+
+    private static string MensagemDeErro(HttpStatusCode status, string corpo)
+    {
+        if (status == HttpStatusCode.Forbidden) return "Você não tem permissão para esta operação.";
+        if ((int)status >= 500) return "A ImobAPI retornou um erro interno. Tente novamente.";
+        if (corpo.StartsWith('{'))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(corpo);
+                if (doc.RootElement.TryGetProperty("errors", out var erros) && erros.ValueKind == JsonValueKind.Object)
+                {
+                    var mensagens = erros.EnumerateObject()
+                        .SelectMany(p => p.Value.EnumerateArray().Select(v => v.GetString()))
+                        .Where(m => !string.IsNullOrWhiteSpace(m));
+                    var texto = string.Join(" ", mensagens);
+                    if (texto.Length > 0) return texto;
+                }
+                if (doc.RootElement.TryGetProperty("title", out var titulo) && titulo.GetString() is { Length: > 0 } t) return t;
+            }
+            catch (JsonException)
+            {
+            }
+        }
+        var limpo = corpo.Trim('"');
+        if (limpo.Length > 0 && limpo.Length <= 300) return limpo;
+        return status == HttpStatusCode.NotFound ? "Registro não encontrado." : $"Erro HTTP {(int)status} da ImobAPI.";
+    }
+}

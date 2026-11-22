@@ -1,10 +1,29 @@
-﻿@page
+@page
 @model IndexModel
+@using ImobAdm.Models
 @{
-    ViewData["Title"] = "Home";
+    ViewData["Title"] = "Início";
 }
 
-<div class="text-center">
-    <h1 class="display-4">Welcome</h1>
-    <p>Learn about <a href="https://learn.microsoft.com/aspnet/core">building Web apps with ASP.NET Core</a>.</p>
+<div class="imob-panel">
+    <div class="panel-header">
+        <div>
+            <h1 class="panel-title">Início</h1>
+            <p class="panel-subtitle">Administração de usuários e cadastros auxiliares da ImobAPI</p>
+        </div>
+    </div>
+
+    <div class="home-grid">
+        <a class="home-card" asp-page="/Usuarios/Index">
+            <span class="home-card-title">Usuários</span>
+            <span class="home-card-text">Cadastrar, editar e inativar usuários</span>
+        </a>
+        @foreach (var c in Catalogos.Todos)
+        {
+            <a class="home-card" asp-page="/Cadastros/Index" asp-route-slug="@c.Slug">
+                <span class="home-card-title">@c.Titulo</span>
+                <span class="home-card-text">Cadastro auxiliar</span>
+            </a>
+        }
+    </div>
 </div>
