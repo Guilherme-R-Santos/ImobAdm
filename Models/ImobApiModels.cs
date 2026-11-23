@@ -48,7 +48,7 @@ public static class Catalogos
         new("modalidades-contrato", "Modalidades de Contrato", "modalidade de contrato", "ModalidadeContrato/ObterTodos", "ModalidadeContrato/Criar", "ModalidadeContrato/Atualizar/{id}", "ModalidadeContrato/Inativar/{id}"),
         new("objetos-contrato", "Objetos de Contrato", "objeto de contrato", "ObjetoContrato/ObterTodos", "ObjetoContrato/Criar", "ObjetoContrato/Atualizar/{id}", "ObjetoContrato/Inativar/{id}"),
         new("tipos-cobranca", "Tipos de Cobrança", "tipo de cobrança", "TipoCobranca/ListarTipos", "TipoCobranca/CriarTipo", "TipoCobranca/AtualizarTipo/{id}", "TipoCobranca/InativarTipo/{id}"),
-        new("tipos-foto", "Tipos de Foto", "tipo de foto", "TipoFoto/ObterTodos", "TipoFoto/Criar"),
+        new("tipos-foto", "Tipos de Foto", "tipo de foto", "TipoFoto/ObterTodos", "TipoFoto/Criar", "TipoFoto/Atualizar/{id}", "TipoFoto/Inativar/{id}"),
     ];
 
     public static CatalogoDefinicao? Obter(string? slug) =>

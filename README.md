@@ -15,7 +15,8 @@ Painel administrativo (ASP.NET Core Razor Pages, .NET 10) auxiliar ao **Imob**. 
 ## Funcionalidades
 
 - **Usuários**: listar, pesquisar, criar, editar (nome, login, senha, ativo) e inativar.
-- **Cadastros**: Tipos de Usuário, Cliente, Imóvel, Contrato e Cobrança, Finalidades, Intenções, Modalidades e Objetos de Contrato, Tipos de Foto. As ações disponíveis seguem o que a ImobAPI expõe para cada um (`Models/ImobApiModels.cs`).
+- **Cadastros**: Tipos de Usuário, Cliente, Imóvel, Contrato e Cobrança, Finalidades, Intenções, Modalidades e Objetos de Contrato, Tipos de Foto. As ações disponíveis são configuradas em `Models/ImobApiModels.cs`.
+- A edição e a inativação de tipos de foto requerem os endpoints `PUT TipoFoto/Atualizar/{id}` e `PUT TipoFoto/Inativar/{id}` da ImobAPI. A listagem retorna apenas registros ativos.
 
 ## Executar
 
