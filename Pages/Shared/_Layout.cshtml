@@ -1,49 +1,68 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pt-br">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@ViewData["Title"] - ImobAdm</title>
-    <script type="importmap"></script>
+    <link rel="icon" href="~/favicon.ico" />
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
-    <link rel="stylesheet" href="~/ImobAdm.styles.css" asp-append-version="true" />
 </head>
-<body>
-    <header>
-        <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-light text-bg-light border-bottom box-shadow mb-3">
-            <div class="container">
-                <a class="text-light navbar-brand" asp-area="" asp-page="/Index">
-                    <img src="~/Img/LogoImob.png" alt="Logo" class="navbar-brand" style="height: 3rem; width: auto;" />
-                    </a>
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
-                        aria-expanded="false" aria-label="Toggle navigation">
-                    <span class="navbar-toggler-icon"></span>
-                </button>
-                <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
-                    <ul class="navbar-nav flex-grow-1">
-                        <li class="nav-item">
-                            <a class="nav-link text-black" asp-area="" asp-page="/Index">Home</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-black" asp-area="" asp-page="/Privacy">Privacy</a>
-                        </li>
-                    </ul>
-                </div>
-            </div>
-        </nav>
-    </header>
-    <div class="container">
-        <main role="main" class="pb-3">
+@{
+    var autenticado = User.Identity?.IsAuthenticated == true;
+    var paginaAtual = ViewContext.RouteData.Values["page"]?.ToString();
+    var slugAtual = ViewContext.RouteData.Values["slug"]?.ToString();
+}
+<body class="@(autenticado ? "app-body" : "login-body")">
+    @if (autenticado)
+    {
+        <header class="imob-nav">
+            <a class="imob-nav-logo" asp-page="/Index">
+                <img src="~/Img/LogoImob.png" alt="Imob" />
+            </a>
+            <span class="imob-nav-title">Administração</span>
+            <span class="imob-nav-user">@User.FindFirst("nome")?.Value</span>
+            <form method="post" asp-page="/Logout" class="m-0">
+                <button type="submit" class="imob-power" title="Sair" aria-label="Sair">&#x23FB;</button>
+            </form>
+        </header>
+
+        <div class="imob-shell">
+            <nav class="imob-menu">
+                <a class="imob-menu-item @(paginaAtual == "/Index" ? "active" : "")" asp-page="/Index">Início</a>
+                <a class="imob-menu-item @(paginaAtual == "/Usuarios/Index" ? "active" : "")" asp-page="/Usuarios/Index">Usuários</a>
+                <div class="imob-menu-group">Cadastros</div>
+                @foreach (var c in ImobAdm.Models.Catalogos.Todos)
+                {
+                    <a class="imob-menu-item sub @(paginaAtual == "/Cadastros/Index" && string.Equals(slugAtual, c.Slug, StringComparison.OrdinalIgnoreCase) ? "active" : "")"
+                       asp-page="/Cadastros/Index" asp-route-slug="@c.Slug">@c.Titulo</a>
+                }
+            </nav>
+            <main role="main" class="imob-content">
+                @if (TempData["Sucesso"] is string sucesso)
+                {
+                    <div class="alert alert-success alert-dismissible fade show" role="alert">
+                        @sucesso
+                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>
+                    </div>
+                }
+                @if (TempData["Erro"] is string erro)
+                {
+                    <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                        @erro
+                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>
+                    </div>
+                }
+                @RenderBody()
+            </main>
+        </div>
+    }
+    else
+    {
+        <main role="main" class="login-wrap">
             @RenderBody()
         </main>
-    </div>
-
-    <footer class="border-top footer text-muted">
-        <div class="container">
-            &copy; 2026 - ImobAdm - <a asp-area="" asp-page="/Privacy">Privacy</a>
-        </div>
-    </footer>
+    }
 
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
