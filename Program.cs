@@ -5,6 +5,9 @@ using Microsoft.AspNetCore.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// A rota de login da API recebe credenciais na URL; não registrar URLs nem cabeçalhos desse cliente.
+builder.Logging.AddFilter("System.Net.Http.HttpClient.ImobApiClient", LogLevel.None);
+
 var apiBaseUrl = builder.Configuration["ImobApi:BaseUrl"];
 if (string.IsNullOrWhiteSpace(apiBaseUrl))
     throw new InvalidOperationException("ImobApi:BaseUrl não configurada.");
@@ -71,3 +74,5 @@ app.MapRazorPages()
    .WithStaticAssets();
 
 app.Run();
+
+public partial class Program;

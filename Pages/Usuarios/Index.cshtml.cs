@@ -43,10 +43,24 @@ public class IndexModel(ImobApiClient api) : PageModel
         if (!string.IsNullOrEmpty(senha) && ValidarSenha(senha) is { } erroSenha) return Voltar(erro: erroSenha);
         if (!ativo && id == UsuarioLogadoId) return Voltar(erro: "Você não pode inativar o seu próprio usuário.");
 
-        // A API só troca a senha quando a propriedade vem preenchida.
-        object corpo = string.IsNullOrEmpty(senha)
-            ? new { nome = nome.Trim(), login = login.Trim(), ativo }
-            : new { nome = nome.Trim(), login = login.Trim(), senha, ativo };
+        if (!string.IsNullOrEmpty(senha))
+        {
+            try
+            {
+                var atual = (await api.ListarAsync<UsuarioApi>("Usuario/ObterTodos", ct)).SingleOrDefault(u => u.Id == id);
+                if (atual is null) return Voltar(erro: "Usuário não encontrado.");
+                if (string.IsNullOrWhiteSpace(atual.Nome) || string.IsNullOrWhiteSpace(atual.Login))
+                    return Voltar(erro: "Dados atuais do usuário inválidos. A senha não foi alterada.");
+                if (atual.Nome != nome.Trim() || atual.Login != login.Trim() || atual.Ativo != ativo)
+                    return Voltar(erro: "Os dados atuais diferem do formulário. Atualize a listagem e altere nome, login ou situação separadamente da senha.");
+                var troca = new { nome = atual.Nome, login = atual.Login, ativo = atual.Ativo, senha };
+                await api.EnviarAsync(HttpMethod.Put, $"Usuario/Atualizar/{id}", troca, ct);
+                return Voltar(sucesso: "Senha atualizada. Entregue-a por canal confiável fora do chamado.");
+            }
+            catch (ImobApiException ex) { return Voltar(erro: ex.Message); }
+        }
+
+        var corpo = new { nome = nome.Trim(), login = login.Trim(), ativo };
         return await Executar(() => api.EnviarAsync(HttpMethod.Put, $"Usuario/Atualizar/{id}", corpo, ct), "Usuário atualizado com sucesso.");
     }
 

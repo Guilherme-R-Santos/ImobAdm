@@ -1,0 +1,31 @@
+@page
+@model ImobAdm.Pages.Versoes.IndexModel
+@using ImobAdm.Models
+@{ ViewData["Title"] = "Versões do Imob"; }
+<div class="imob-panel">
+    <div class="panel-header"><div><h1 class="panel-title">Versões do Imob</h1><p class="panel-subtitle">Publicação e histórico</p></div></div>
+    <p>A publicação mais recente é a atual, mesmo com número menor. A atualização do Imob é manual, mediante suporte; as observações não definem a mensagem do aplicativo.</p>
+    @if (Model.ErroAtual is not null) { <div class="alert alert-danger">Versão atual: @Model.ErroAtual</div> }
+    else if (Model.Atual is { } atual) { <div class="alert alert-info"><strong>Atual: @atual.Versao</strong> — @AdministracaoFormatos.Data(atual.DataPublicacaoUtc)<div style="white-space: pre-wrap">@atual.Observacoes</div></div> }
+    else { <div class="alert alert-info">Nenhuma versão publicada.</div> }
+    <h2 class="h5">Publicar versão</h2>
+    <form method="post" asp-page-handler="Publicar" class="mb-4" data-confirmar="Publicar esta versão como atual? Para reverter, publique novamente uma versão anterior.">
+        <label class="imob-label" for="numero">NÚMERO</label><input class="form-control imob-input" id="numero" name="numero" required maxlength="32" placeholder="1.2.0" pattern="(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)" />
+        <label class="imob-label mt-2" for="observacoes">OBSERVAÇÕES (OPCIONAIS)</label><textarea class="form-control imob-input" id="observacoes" name="observacoes" maxlength="2000"></textarea>
+        <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="confirmar" name="confirmar" value="true" required /><label class="form-check-label" for="confirmar">Confirmo que esta publicação ou reversão será imediatamente a versão atual.</label></div>
+        <button class="btn btn-imob mt-2" type="submit">Publicar</button>
+    </form>
+    <h2 class="h5">Histórico</h2>
+    <form method="get" class="d-flex gap-2 mb-3"><label for="tamanho" class="align-self-center">Por página</label><input class="form-control imob-input" style="width: 100px" id="tamanho" name="tamanho" type="number" min="1" max="100" value="@Model.Tamanho" /><button class="btn btn-imob-light">Aplicar</button></form>
+    @if (Model.ErroHistorico is not null) { <div class="alert alert-danger">@Model.ErroHistorico</div> }
+    @if (Model.Historico is { } historico)
+    {
+        <div class="table-responsive"><table class="table imob-table"><thead><tr><th>ID</th><th>Versão</th><th>Publicação</th><th>Administrador ID</th><th>Observações</th></tr></thead><tbody>
+        @foreach (var v in historico.Itens) { <tr><td>@v.Id</td><td>@v.Numero</td><td>@AdministracaoFormatos.Data(v.DataPublicacaoUtc)</td><td>@v.CadastradorUsuarioId</td><td style="white-space: pre-wrap">@v.Observacoes</td></tr> }
+        @if (historico.Itens.Count == 0) { <tr><td colspan="5" class="text-center text-muted py-4">Nenhuma publicação encontrada.</td></tr> }
+        </tbody></table></div>
+        <p>Total: @historico.Total — Página @historico.Pagina. Para reverter, publique novamente o número anterior acima e confirme explicitamente.</p>
+        @if (Model.Pagina > 1) { <a class="btn btn-imob-light" asp-route-pagina="@(Model.Pagina - 1)" asp-route-tamanho="@Model.Tamanho">Anterior</a> }
+        @if ((long)Model.Pagina * Model.Tamanho < historico.Total) { <a class="btn btn-imob-light" asp-route-pagina="@(Model.Pagina + 1)" asp-route-tamanho="@Model.Tamanho">Próxima</a> }
+    }
+</div>

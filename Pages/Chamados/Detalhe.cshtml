@@ -1,0 +1,48 @@
+@page "{id:int}"
+@model ImobAdm.Pages.Chamados.DetalheModel
+@using ImobAdm.Models
+@{ ViewData["Title"] = "Detalhe do chamado"; }
+<div class="imob-panel">
+    <div class="panel-header"><div><h1 class="panel-title">Chamado @Model.Chamado?.Id</h1><p class="panel-subtitle">Atendimento administrativo</p></div><a class="btn btn-imob-light" asp-page="/Chamados/Index">Voltar à fila</a></div>
+    @if (Model.Erro is not null) { <div class="alert alert-danger">@Model.Erro</div> }
+    @if (Model.Chamado is { } c)
+    {
+        <div class="alert alert-warning"><strong>Atenção:</strong> os dados informados, especialmente em solicitações anônimas, não foram verificados e não provam identidade. Confirme identidade e autorização por canal confiável antes de qualquer alteração de conta. Nunca registre senhas em descrições, comentários ou histórico.</div>
+        <dl class="row">
+            <dt class="col-sm-3">Tipo / status</dt><dd class="col-sm-9">@c.Tipo / @c.Status</dd>
+            <dt class="col-sm-3">Solicitante</dt><dd class="col-sm-9">@c.NomeSolicitante (usuário ID: @(c.SolicitanteUsuarioId?.ToString() ?? "não associado"))</dd>
+            <dt class="col-sm-3">Login solicitado</dt><dd class="col-sm-9">@c.LoginSolicitado</dd>
+            <dt class="col-sm-3">Contato</dt><dd class="col-sm-9">@c.EmailSolicitante / @(c.TelefoneSolicitante ?? "—")</dd>
+            <dt class="col-sm-3">Tipo solicitado</dt><dd class="col-sm-9">@(c.TipoUsuarioSolicitadoId?.ToString() ?? "—") (apenas sugestão)</dd>
+            <dt class="col-sm-3">Descrição</dt><dd class="col-sm-9" style="white-space: pre-wrap">@c.Descricao</dd>
+            <dt class="col-sm-3">Responsável</dt><dd class="col-sm-9">@(c.ResponsavelUsuarioId?.ToString() ?? "Não atribuído")</dd>
+            <dt class="col-sm-3">Criado / atualizado / encerrado</dt><dd class="col-sm-9">@AdministracaoFormatos.Data(c.DataCriacaoUtc) / @AdministracaoFormatos.Data(c.DataAtualizacaoUtc) / @AdministracaoFormatos.Data(c.DataEncerramentoUtc)</dd>
+        </dl>
+        <div class="alert alert-info">Criar usuário ou alterar senha é uma operação separada do encerramento. Após validar a identidade, use <a asp-page="/Usuarios/Index">Usuários</a>, escolha as permissões por decisão administrativa e entregue a senha por canal confiável fora do chamado. Concluir não cria usuário nem altera senha; se a operação falhar, não conclua o chamado.</div>
+        @if (ChamadoAcoes.PodeAssumir(c))
+        {
+            <form method="post" asp-page-handler="Assumir" asp-route-id="@c.Id" class="mb-3"><input type="hidden" name="versao" value="@c.Versao" /><button class="btn btn-imob" type="submit">Assumir atendimento</button></form>
+        }
+        @if (ChamadoAcoes.PodeComentar(c))
+        {
+            <form method="post" asp-page-handler="Status" asp-route-id="@c.Id" class="mb-4" data-confirmar="Confirma o encerramento? Esta ação não altera contas de usuário.">
+                <input type="hidden" name="versao" value="@c.Versao" />
+                <label class="imob-label" for="status">ENCERRAR COMO</label><select class="form-select imob-input" id="status" name="status" required><option value="">Selecione...</option>@if (ChamadoAcoes.PodeEncerrarComo(c, "Concluido")) { <option value="Concluido">Concluído</option> }<option value="Rejeitado">Rejeitado</option><option value="Cancelado">Cancelado</option></select>
+                <label class="imob-label mt-2" for="motivo">DESCRIÇÃO OU MOTIVO</label><textarea class="form-control imob-input" id="motivo" name="descricao" maxlength="2000"></textarea><div class="form-text">Obrigatório para rejeição ou cancelamento. Não inclua senhas.</div>
+                <button class="btn btn-imob mt-2" type="submit">Alterar status</button>
+            </form>
+            <form method="post" asp-page-handler="Comentario" asp-route-id="@c.Id" class="mb-4">
+                <input type="hidden" name="versao" value="@c.Versao" />
+                <label class="imob-label" for="comentario">COMENTÁRIO</label><textarea class="form-control imob-input" id="comentario" name="descricao" maxlength="2000" required></textarea>
+                <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="interno" name="interno" value="true" checked /><label class="form-check-label" for="interno">Nota interna (visível somente a administradores)</label></div>
+                <div class="form-text">Não inclua senhas. Nenhuma resposta ou notificação será enviada.</div><button class="btn btn-imob mt-2" type="submit">Adicionar comentário</button>
+            </form>
+        }
+        <h2 class="h5">Histórico</h2>
+        @if (c.Historico.Count == 0) { <p class="text-muted">Nenhum evento registrado.</p> }
+        @foreach (var h in c.Historico)
+        {
+            <div class="border rounded p-3 mb-2"><strong>@h.TipoEvento</strong> @if (h.Interno) { <span class="badge bg-secondary">Interno</span> }<div>@AdministracaoFormatos.Data(h.DataCriacaoUtc) — Autor ID: @(h.AutorUsuarioId?.ToString() ?? "não associado")</div><div>@h.StatusAnterior → @h.StatusNovo</div><div style="white-space: pre-wrap">@h.Descricao</div></div>
+        }
+    }
+</div>

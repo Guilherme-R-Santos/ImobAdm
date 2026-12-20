@@ -1,0 +1,25 @@
+@page
+@model ImobAdm.Pages.Chamados.IndexModel
+@using ImobAdm.Models
+@{ ViewData["Title"] = "Chamados"; }
+<div class="imob-panel">
+    <div class="panel-header"><div><h1 class="panel-title">Chamados</h1><p class="panel-subtitle">Fila de atendimento</p></div></div>
+    <div class="alert alert-warning">Dados informados pelo solicitante, especialmente em chamados anônimos, não são prova de identidade. Confirme a identidade e a autorização por canal confiável antes de alterar qualquer conta.</div>
+    <form method="get" class="row g-2 mb-3">
+        <div class="col-md-3"><label class="imob-label" for="status">STATUS</label><select class="form-select imob-input" id="status" name="status"><option value="">Todos</option>@foreach (var s in new[] { "Aberto", "EmAtendimento", "Concluido", "Rejeitado", "Cancelado" }) { <option value="@s" selected="@(Model.Status == s)">@s</option> }</select></div>
+        <div class="col-md-3"><label class="imob-label" for="tipo">TIPO</label><select class="form-select imob-input" id="tipo" name="tipo"><option value="">Todos</option>@foreach (var t in new[] { "CriacaoUsuario", "RecuperacaoSenha" }) { <option value="@t" selected="@(Model.Tipo == t)">@t</option> }</select></div>
+        <div class="col-md-2"><label class="imob-label" for="tamanho">POR PÁGINA</label><input class="form-control imob-input" id="tamanho" name="tamanho" type="number" min="1" max="100" value="@Model.Tamanho" /></div>
+        <div class="col-md-2 align-self-end"><button class="btn btn-imob" type="submit">Filtrar</button></div>
+    </form>
+    @if (Model.Erro is not null) { <div class="alert alert-danger">@Model.Erro</div> }
+    @if (Model.Resultado is { } resultado)
+    {
+        <div class="table-responsive"><table class="table imob-table"><thead><tr><th>#</th><th>Tipo</th><th>Status</th><th>Solicitante</th><th>Login solicitado</th><th>Criação</th><th></th></tr></thead><tbody>
+        @foreach (var c in resultado.Itens) { <tr><td>@c.Id</td><td>@c.Tipo</td><td>@c.Status</td><td>@c.NomeSolicitante</td><td>@c.LoginSolicitado</td><td>@AdministracaoFormatos.Data(c.DataCriacaoUtc)</td><td><a class="btn btn-imob btn-imob-sm" asp-page="/Chamados/Detalhe" asp-route-id="@c.Id">Detalhes</a></td></tr> }
+        @if (resultado.Itens.Count == 0) { <tr><td colspan="7" class="text-center text-muted py-4">Nenhum chamado encontrado.</td></tr> }
+        </tbody></table></div>
+        <p>Total: @resultado.Total — Página @resultado.Pagina</p>
+        @if (Model.Pagina > 1) { <a class="btn btn-imob-light" asp-route-pagina="@(Model.Pagina - 1)" asp-route-tamanho="@Model.Tamanho" asp-route-status="@Model.Status" asp-route-tipo="@Model.Tipo">Anterior</a> }
+        @if ((long)Model.Pagina * Model.Tamanho < resultado.Total) { <a class="btn btn-imob-light" asp-route-pagina="@(Model.Pagina + 1)" asp-route-tamanho="@Model.Tamanho" asp-route-status="@Model.Status" asp-route-tipo="@Model.Tipo">Próxima</a> }
+    }
+</div>

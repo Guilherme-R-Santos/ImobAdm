@@ -18,6 +18,8 @@
             <span class="home-card-title">Usuários</span>
             <span class="home-card-text">Cadastrar, editar e inativar usuários</span>
         </a>
+        <a class="home-card" asp-page="/Chamados/Index"><span class="home-card-title">Chamados</span><span class="home-card-text">Consultar e tratar solicitações</span></a>
+        <a class="home-card" asp-page="/Versoes/Index"><span class="home-card-title">Versões do Imob</span><span class="home-card-text">Publicar e consultar histórico</span></a>
         @foreach (var c in Catalogos.Todos)
         {
             <a class="home-card" asp-page="/Cadastros/Index" asp-route-slug="@c.Slug">

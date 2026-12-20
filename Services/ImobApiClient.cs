@@ -51,6 +51,14 @@ public sealed class ImobApiClient(HttpClient http, IHttpContextAccessor accessor
         return false;
     }
 
+    public async Task<bool> EhAdministradorNaSessaoAsync(CancellationToken ct = default)
+    {
+        using var resp = await EnviarComSessaoAsync(HttpMethod.Get, "Repasse/PorCobranca/0", null, ct);
+        if (resp.StatusCode == HttpStatusCode.Forbidden) return false;
+        await GarantirSucessoAsync(resp, ct);
+        return resp.StatusCode == HttpStatusCode.OK;
+    }
+
     public async Task<List<T>> ListarAsync<T>(string url, CancellationToken ct = default)
     {
         using var resp = await EnviarComSessaoAsync(HttpMethod.Get, url, null, ct);
@@ -62,6 +70,21 @@ public sealed class ImobApiClient(HttpClient http, IHttpContextAccessor accessor
     {
         using var resp = await EnviarComSessaoAsync(method, url, body, ct);
         await GarantirSucessoAsync(resp, ct);
+    }
+
+    public async Task<T> ObterAsync<T>(string url, CancellationToken ct = default)
+    {
+        using var resp = await EnviarComSessaoAsync(HttpMethod.Get, url, null, ct);
+        await GarantirSucessoAsync(resp, ct);
+        try
+        {
+            return await resp.Content.ReadFromJsonAsync<T>(Json, ct)
+                ?? throw new ImobApiException("Resposta inválida da ImobAPI.");
+        }
+        catch (JsonException ex)
+        {
+            throw new ImobApiException("Resposta inválida da ImobAPI.", null, ex);
+        }
     }
 
     private async Task<HttpResponseMessage> EnviarComSessaoAsync(HttpMethod method, string url, object? body, CancellationToken ct)
@@ -103,28 +126,34 @@ public sealed class ImobApiClient(HttpClient http, IHttpContextAccessor accessor
     private static string MensagemDeErro(HttpStatusCode status, string corpo)
     {
         if (status == HttpStatusCode.Forbidden) return "Você não tem permissão para esta operação.";
+        if (status == HttpStatusCode.Unauthorized) return "Sessão não autorizada. Faça login novamente.";
+        if (status == HttpStatusCode.TooManyRequests) return "Muitas solicitações. Aguarde e tente novamente.";
+        if (status == HttpStatusCode.NotFound) return "Registro não encontrado.";
+        if (status == HttpStatusCode.Conflict) return "Os dados estão em conflito. Atualize e tente novamente.";
         if ((int)status >= 500) return "A ImobAPI retornou um erro interno. Tente novamente.";
         if (corpo.StartsWith('{'))
         {
             try
             {
                 using var doc = JsonDocument.Parse(corpo);
-                if (doc.RootElement.TryGetProperty("errors", out var erros) && erros.ValueKind == JsonValueKind.Object)
+                if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("errors", out var erros) && erros.ValueKind == JsonValueKind.Object)
                 {
                     var mensagens = erros.EnumerateObject()
-                        .SelectMany(p => p.Value.EnumerateArray().Select(v => v.GetString()))
+                        .Where(p => p.Value.ValueKind == JsonValueKind.Array)
+                        .SelectMany(p => p.Value.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()))
                         .Where(m => !string.IsNullOrWhiteSpace(m));
                     var texto = string.Join(" ", mensagens);
                     if (texto.Length > 0) return texto;
                 }
-                if (doc.RootElement.TryGetProperty("title", out var titulo) && titulo.GetString() is { Length: > 0 } t) return t;
+                if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("title", out var titulo) && titulo.ValueKind == JsonValueKind.String && titulo.GetString() is { Length: > 0 } t) return t;
             }
             catch (JsonException)
             {
             }
+            return status == HttpStatusCode.BadRequest ? "Dados inválidos. Confira as informações enviadas." : $"Erro HTTP {(int)status} da ImobAPI.";
         }
         var limpo = corpo.Trim('"');
         if (limpo.Length > 0 && limpo.Length <= 300) return limpo;
-        return status == HttpStatusCode.NotFound ? "Registro não encontrado." : $"Erro HTTP {(int)status} da ImobAPI.";
+        return status == HttpStatusCode.BadRequest ? "Dados inválidos. Confira as informações enviadas." : $"Erro HTTP {(int)status} da ImobAPI.";
     }
 }

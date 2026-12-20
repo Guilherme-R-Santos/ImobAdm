@@ -31,6 +31,8 @@
             <nav class="imob-menu">
                 <a class="imob-menu-item @(paginaAtual == "/Index" ? "active" : "")" asp-page="/Index">Início</a>
                 <a class="imob-menu-item @(paginaAtual == "/Usuarios/Index" ? "active" : "")" asp-page="/Usuarios/Index">Usuários</a>
+                <a class="imob-menu-item @(paginaAtual?.StartsWith("/Chamados/") == true ? "active" : "")" asp-page="/Chamados/Index">Chamados</a>
+                <a class="imob-menu-item @(paginaAtual == "/Versoes/Index" ? "active" : "")" asp-page="/Versoes/Index">Versões do Imob</a>
                 <div class="imob-menu-group">Cadastros</div>
                 @foreach (var c in ImobAdm.Models.Catalogos.Todos)
                 {

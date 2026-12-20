@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="ImobAdm.csproj" />
+  <Project Path="tests\ImobAdm.Tests\ImobAdm.Tests.csproj" />
 </Solution>
