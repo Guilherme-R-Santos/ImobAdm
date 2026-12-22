@@ -4,13 +4,13 @@ Painel administrativo (ASP.NET Core Razor Pages, .NET 10) auxiliar ao **Imob**. 
 
 ## Autenticação
 
-- O login chama `GET Usuario/Login` da ImobAPI e guarda o JWT num cookie de autenticação (criptografado, `HttpOnly`) com a mesma validade do token.
+- O login chama `POST Usuario/Login` com login e senha em JSON e guarda o JWT num cookie de autenticação (criptografado, `HttpOnly`) com a mesma validade do token. Não há repetição automática de tentativas.
 - Só administradores entram: após o login, o app consulta `Repasse/PorCobranca/0` (restrita a administradores na API, mesma verificação do Imob). `403` bloqueia o acesso.
-- Se a API devolver `401` (token expirado), a sessão local é encerrada e o usuário volta ao login.
+- Se a API devolver `401` (token expirado), a sessão local é encerrada e o usuário volta ao login. A API limita o login a cinco tentativas por IP por minuto, por instância; em caso de `429`, aguarde antes de tentar novamente.
 
 ## Configuração
 
-`appsettings.json` → `ImobApi:BaseUrl` (padrão `https://localhost:7251/`). Em outros ambientes use a variável `ImobApi__BaseUrl`.
+Configure `ImobApi:BaseUrl` em `appsettings.json` ou pela variável `ImobApi__BaseUrl`. Em desenvolvimento, HTTP e HTTPS são aceitos; nos demais ambientes a URL da API deve usar HTTPS. Redirecionamentos da API não são seguidos automaticamente.
 
 ## Funcionalidades
 

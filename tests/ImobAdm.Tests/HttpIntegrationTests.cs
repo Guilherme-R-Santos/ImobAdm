@@ -1,4 +1,6 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -6,6 +8,7 @@ using ImobAdm.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
@@ -22,13 +25,31 @@ public class HttpIntegrationTests
         public List<string> Caminhos { get; } = [];
         public List<Guid> VersoesRecebidas { get; } = [];
         public List<string> Publicacoes { get; } = [];
+        public HttpStatusCode LoginStatus { get; set; } = HttpStatusCode.OK;
+        public bool FalhaConexao { get; set; }
+        public string IdJwt { get; set; } = "1";
+        public string LoginRecebido { get; private set; } = "";
+        public string SenhaRecebida { get; private set; } = "";
+        public List<(HttpMethod Metodo, string Url)> Pedidos { get; } = [];
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
         {
             var path = req.RequestUri!.AbsolutePath;
             Caminhos.Add(path);
-            if (path == "/Usuario/Login") return Json($"{{\"token\":\"token-teste\",\"expiration\":\"{DateTime.UtcNow.AddHours(1):O}\"}}");
+            Pedidos.Add((req.Method, req.RequestUri.PathAndQuery));
+            if (path == "/Usuario/Login")
+            {
+                if (FalhaConexao) throw new HttpRequestException("detalhe-sensivel-simulado");
+                if (req.Method != HttpMethod.Post || req.Content?.Headers.ContentType?.MediaType != "application/json") return Json("{}", HttpStatusCode.BadRequest);
+                using var body = JsonDocument.Parse(await req.Content.ReadAsStringAsync(ct));
+                LoginRecebido = body.RootElement.GetProperty("login").GetString()!;
+                SenhaRecebida = body.RootElement.GetProperty("senha").GetString()!;
+                if (LoginStatus != HttpStatusCode.OK) return Json("{\"erro\":\"senha-secreta-na-resposta\"}", LoginStatus);
+                var expira = DateTime.UtcNow.AddHours(1);
+                var token = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(claims: [new Claim("id", IdJwt)], expires: expira));
+                return Json(JsonSerializer.Serialize(new { token, expiration = expira, tipo = "Bearer" }));
+            }
             if (path == "/Repasse/PorCobranca/0") return Json("{}", Admin ? HttpStatusCode.OK : HttpStatusCode.Forbidden);
-            if (path.StartsWith("/Usuario/ObterPorLogin/")) return Json("{\"id\":1,\"nome\":\"Admin\",\"login\":\"admin\",\"ativo\":true}");
+            if (path == "/Usuario/ObterPorId/1") return Json(JsonSerializer.Serialize(new { id = 1, nome = "Admin", login = LoginRecebido, ativo = true }));
             if (path == "/Chamado/ObterPorId/9") return Json($$"""{"id":9,"tipo":"RecuperacaoSenha","status":"{{Status}}","nomeSolicitante":"Pessoa","loginSolicitado":"pessoa","dataCriacaoUtc":"2026-01-01T00:00:00Z","dataAtualizacaoUtc":"2026-01-01T00:00:00Z","versao":"{{Versao}}","historico":[{"tipoEvento":"Comentario","interno":true,"descricao":"nota interna","dataCriacaoUtc":"2026-01-01T00:00:00Z"}]}""");
             if (path == "/Chamado/9/Assumir")
             {
@@ -69,6 +90,15 @@ public class HttpIntegrationTests
         }
     }
 
+    private sealed class FactoryConfiguracao(string ambiente, string url) : WebApplicationFactory<Program>
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment(ambiente);
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?> { ["ImobApi:BaseUrl"] = url }));
+        }
+    }
+
     private static string Antiforgery(string html)
     {
         var input = Regex.Match(html, "<input[^>]*name=\"__RequestVerificationToken\"[^>]*>").Value;
@@ -77,12 +107,12 @@ public class HttpIntegrationTests
         return WebUtility.HtmlDecode(value);
     }
 
-    private static async Task<HttpResponseMessage> Login(HttpClient client)
+    private static async Task<HttpResponseMessage> Login(HttpClient client, string login = "admin", string senha = "teste")
     {
         var html = await client.GetStringAsync("/Login");
         return await client.PostAsync("/Login", new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            ["__RequestVerificationToken"] = Antiforgery(html), ["Login"] = "admin", ["Senha"] = "teste"
+            ["__RequestVerificationToken"] = Antiforgery(html), ["Login"] = login, ["Senha"] = senha
         }));
     }
 
@@ -95,6 +125,122 @@ public class HttpIntegrationTests
         var response = await client.GetAsync(path);
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal("/Login", response.Headers.Location!.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task LoginEnviaJsonSemCredenciaisNaUrlECriaSessao()
+    {
+        const string login = "usuário+測試/@?&";
+        const string senha = "Á漢字!+&?/#=\\\"";
+        var api = new ApiFalsa();
+        using var factory = new Factory(api);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        Assert.Equal(HttpStatusCode.Redirect, (await Login(client, login, senha)).StatusCode);
+        Assert.Equal(login, api.LoginRecebido);
+        Assert.Equal(senha, api.SenhaRecebida);
+        Assert.Equal((HttpMethod.Post, "/Usuario/Login"), api.Pedidos[0]);
+        Assert.All(api.Pedidos, pedido => { Assert.DoesNotContain(login, Uri.UnescapeDataString(pedido.Url)); Assert.DoesNotContain(senha, Uri.UnescapeDataString(pedido.Url)); });
+        Assert.Equal("/Repasse/PorCobranca/0", api.Pedidos[1].Url);
+        Assert.Equal("/Usuario/ObterPorId/1", api.Pedidos[2].Url);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/Chamados/Detalhe/9")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("", "teste", "Informe o usuário.")]
+    [InlineData("admin", "", "Informe a senha.")]
+    [InlineData("   ", "teste", "Informe o usuário.")]
+    [InlineData("admin", "   ", "Informe a senha.")]
+    public async Task LoginComCampoVazioValidaFormularioSemChamarApi(string login, string senha, string mensagem)
+    {
+        var api = new ApiFalsa();
+        using var factory = new Factory(api);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var response = await Login(client, login, senha);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains(mensagem, WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync()));
+        Assert.Empty(api.Pedidos);
+        Assert.Equal(HttpStatusCode.Redirect, (await client.GetAsync("/Chamados")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, "Não foi possível processar o login. Verifique os dados informados e a configuração HTTPS da ImobAPI.")]
+    [InlineData(HttpStatusCode.Unauthorized, "Usuário ou senha incorretos, ou usuário inativo.")]
+    [InlineData(HttpStatusCode.TooManyRequests, "Muitas tentativas de login. Aguarde um minuto antes de tentar novamente.")]
+    public async Task LoginComErroNaoCriaSessaoNemRepete(HttpStatusCode status, string mensagem)
+    {
+        var api = new ApiFalsa { LoginStatus = status };
+        using var factory = new Factory(api);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var response = await Login(client);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
+        Assert.Contains(mensagem, html);
+        Assert.DoesNotContain("senha-secreta-na-resposta", html);
+        Assert.Single(api.Pedidos);
+        Assert.Equal((HttpMethod.Post, "/Usuario/Login"), api.Pedidos[0]);
+        Assert.Equal(HttpStatusCode.Redirect, (await client.GetAsync("/Chamados")).StatusCode);
+    }
+
+    [Fact]
+    public async Task LoginNaoCriaSessaoComIdInvalidoNoJwt()
+    {
+        var api = new ApiFalsa { IdJwt = "invalido" };
+        using var factory = new Factory(api);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var html = WebUtility.HtmlDecode(await (await Login(client)).Content.ReadAsStringAsync());
+        Assert.Contains("Não foi possível identificar o usuário autenticado", html);
+        Assert.Equal(2, api.Pedidos.Count);
+        Assert.Equal(HttpStatusCode.Redirect, (await client.GetAsync("/Chamados")).StatusCode);
+    }
+
+    [Fact]
+    public async Task LoginMostraFalhaDeConexaoSemDetalhesSensiveis()
+    {
+        var api = new ApiFalsa { FalhaConexao = true };
+        using var factory = new Factory(api);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var html = WebUtility.HtmlDecode(await (await Login(client)).Content.ReadAsStringAsync());
+        Assert.Contains("Verifique a conexão e a configuração HTTPS", html);
+        Assert.DoesNotContain("detalhe-sensivel-simulado", html);
+        Assert.Single(api.Pedidos);
+    }
+
+    [Theory]
+    [InlineData("Production", "http://api.example/", false)]
+    [InlineData("Production", "https://api.example/", true)]
+    [InlineData("Development", "http://api.example/", true)]
+    public async Task ConfiguracaoExigeHttpsForaDeDesenvolvimento(string ambiente, string url, bool valida)
+    {
+        using var factory = new FactoryConfiguracao(ambiente, url);
+        if (!valida)
+        {
+            var erro = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+            Assert.Contains("obrigatório usar HTTPS", erro.Message);
+            return;
+        }
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/Login")).StatusCode);
+    }
+
+    [Fact]
+    public void ClienteDaApiNaoSegueRedirecionamentos()
+    {
+        using var factory = new FactoryConfiguracao("Production", "https://api.example/");
+        using var client = factory.CreateClient();
+        HttpMessageHandler handler = factory.Services.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(nameof(ImobApiClient));
+        while (handler is DelegatingHandler delegating) handler = delegating.InnerHandler!;
+        Assert.False(Assert.IsType<HttpClientHandler>(handler).AllowAutoRedirect);
+    }
+
+    [Fact]
+    public async Task LoginExigeAntiforgery()
+    {
+        var api = new ApiFalsa();
+        using var factory = new Factory(api);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var response = await client.PostAsync("/Login", new FormUrlEncodedContent(new Dictionary<string, string> { ["Login"] = "admin", ["Senha"] = "teste" }));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(api.Pedidos);
     }
 
     [Fact]

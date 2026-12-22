@@ -1,8 +1,10 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using ImobAdm.Models;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.IdentityModel.Tokens;
 
 namespace ImobAdm.Services;
 
@@ -21,24 +23,59 @@ public sealed class ImobApiClient(HttpClient http, IHttpContextAccessor accessor
 
     public async Task<LoginResultado> LoginAsync(string login, string senha, CancellationToken ct = default)
     {
-        // A ImobAPI expõe o login via GET com as credenciais na query string.
-        var url = $"Usuario/Login?login={Uri.EscapeDataString(login)}&senha={Uri.EscapeDataString(senha)}";
-        using var resp = await EnviarAsync(HttpMethod.Get, url, null, null, ct);
-        if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.BadRequest)
-            throw new ImobApiException("Usuário ou senha incorretos. Tente novamente.", resp.StatusCode);
-        await GarantirSucessoAsync(resp, ct);
-        var resultado = await resp.Content.ReadFromJsonAsync<LoginResultado>(Json, ct);
-        if (resultado is null || string.IsNullOrWhiteSpace(resultado.Token))
+        using var resp = await EnviarAsync(HttpMethod.Post, "Usuario/Login", new { login, senha }, null, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            var mensagem = resp.StatusCode switch
+            {
+                HttpStatusCode.BadRequest => "Não foi possível processar o login. Verifique os dados informados e a configuração HTTPS da ImobAPI.",
+                HttpStatusCode.Unauthorized => "Usuário ou senha incorretos, ou usuário inativo.",
+                HttpStatusCode.TooManyRequests => "Muitas tentativas de login. Aguarde um minuto antes de tentar novamente.",
+                _ => "Não foi possível autenticar na ImobAPI. Tente novamente mais tarde."
+            };
+            throw new ImobApiException(mensagem, resp.StatusCode);
+        }
+        try
+        {
+            var resultado = await resp.Content.ReadFromJsonAsync<LoginResultado>(Json, ct);
+            if (resultado is null || string.IsNullOrWhiteSpace(resultado.Token))
+                throw new ImobApiException("Resposta de autenticação inválida da ImobAPI.");
+            return resultado;
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
             throw new ImobApiException("Resposta de autenticação inválida da ImobAPI.");
-        return resultado;
+        }
     }
 
-    public async Task<UsuarioApi> ObterUsuarioPorLoginAsync(string login, string token, CancellationToken ct = default)
+    public async Task<UsuarioApi> ObterUsuarioAutenticadoAsync(string token, CancellationToken ct = default)
     {
-        using var resp = await EnviarAsync(HttpMethod.Get, $"Usuario/ObterPorLogin/{Uri.EscapeDataString(login)}", null, token, ct);
-        await GarantirSucessoAsync(resp, ct);
-        return await resp.Content.ReadFromJsonAsync<UsuarioApi>(Json, ct)
-            ?? throw new ImobApiException("Não foi possível obter os dados do usuário.");
+        // A sonda de administrador deve validar o JWT na API antes de usar sua claim de identidade.
+        int id;
+        try
+        {
+            var jwt = new JwtSecurityTokenHandler().ReadJwtToken(token);
+            var ids = jwt.Claims.Where(c => c.Type == "id").Select(c => c.Value).ToList();
+            if (ids.Count != 1 || !int.TryParse(ids[0], out id) || id <= 0)
+                throw new ImobApiException("Não foi possível identificar o usuário autenticado.");
+        }
+        catch (Exception ex) when (ex is ArgumentException or SecurityTokenException)
+        {
+            throw new ImobApiException("Não foi possível identificar o usuário autenticado.");
+        }
+        using var resp = await EnviarAsync(HttpMethod.Get, $"Usuario/ObterPorId/{id}", null, token, ct);
+        GarantirSucessoAutenticacao(resp);
+        try
+        {
+            var usuario = await resp.Content.ReadFromJsonAsync<UsuarioApi>(Json, ct);
+            if (usuario is null || usuario.Id != id || !usuario.Ativo)
+                throw new ImobApiException("Não foi possível obter os dados do usuário autenticado.");
+            return usuario;
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            throw new ImobApiException("Não foi possível obter os dados do usuário autenticado.");
+        }
     }
 
     // A API só informa o perfil via 403 nas rotas restritas; reaproveita a sonda de administrador usada pelo Imob.
@@ -47,8 +84,17 @@ public sealed class ImobApiClient(HttpClient http, IHttpContextAccessor accessor
         using var resp = await EnviarAsync(HttpMethod.Get, "Repasse/PorCobranca/0", null, token, ct);
         if (resp.StatusCode == HttpStatusCode.OK) return true;
         if (resp.StatusCode == HttpStatusCode.Forbidden) return false;
-        await GarantirSucessoAsync(resp, ct);
+        GarantirSucessoAutenticacao(resp);
         return false;
+    }
+
+    private static void GarantirSucessoAutenticacao(HttpResponseMessage resp)
+    {
+        if (resp.IsSuccessStatusCode) return;
+        var mensagem = resp.StatusCode == HttpStatusCode.TooManyRequests
+            ? "Muitas solicitações. Aguarde antes de tentar novamente."
+            : "Não foi possível confirmar os dados da sessão na ImobAPI.";
+        throw new ImobApiException(mensagem, resp.StatusCode);
     }
 
     public async Task<bool> EhAdministradorNaSessaoAsync(CancellationToken ct = default)
@@ -112,7 +158,7 @@ public sealed class ImobApiClient(HttpClient http, IHttpContextAccessor accessor
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
-            throw new ImobApiException("Não foi possível conectar à ImobAPI. Verifique se ela está em execução.", null, ex);
+            throw new ImobApiException("Não foi possível conectar à ImobAPI. Verifique a conexão e a configuração HTTPS.");
         }
     }
 

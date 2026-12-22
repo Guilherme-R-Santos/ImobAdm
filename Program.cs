@@ -5,19 +5,27 @@ using Microsoft.AspNetCore.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// A rota de login da API recebe credenciais na URL; não registrar URLs nem cabeçalhos desse cliente.
+// Não registrar URLs, cabeçalhos ou corpos das chamadas autenticadas à API.
 builder.Logging.AddFilter("System.Net.Http.HttpClient.ImobApiClient", LogLevel.None);
 
-var apiBaseUrl = builder.Configuration["ImobApi:BaseUrl"];
-if (string.IsNullOrWhiteSpace(apiBaseUrl))
-    throw new InvalidOperationException("ImobApi:BaseUrl não configurada.");
+static Uri ObterEnderecoApi(IConfiguration configuracao, IHostEnvironment ambiente)
+{
+    var apiBaseUrl = configuracao["ImobApi:BaseUrl"];
+    if (string.IsNullOrWhiteSpace(apiBaseUrl))
+        throw new InvalidOperationException("ImobApi:BaseUrl não configurada.");
+    if (!Uri.TryCreate(apiBaseUrl.TrimEnd('/') + "/", UriKind.Absolute, out var apiUri) ||
+        (apiUri.Scheme != Uri.UriSchemeHttps && (apiUri.Scheme != Uri.UriSchemeHttp || !ambiente.IsDevelopment())) ||
+        !string.IsNullOrEmpty(apiUri.UserInfo) || !string.IsNullOrEmpty(apiUri.Query) || !string.IsNullOrEmpty(apiUri.Fragment))
+        throw new InvalidOperationException("ImobApi:BaseUrl inválida; fora do desenvolvimento é obrigatório usar HTTPS, sem credenciais, consulta ou fragmento na URL.");
+    return apiUri;
+}
 
 builder.Services.AddHttpContextAccessor();
-builder.Services.AddHttpClient<ImobApiClient>(client =>
+builder.Services.AddHttpClient<ImobApiClient>((services, client) =>
 {
-    client.BaseAddress = new Uri(apiBaseUrl.TrimEnd('/') + "/");
+    client.BaseAddress = ObterEnderecoApi(services.GetRequiredService<IConfiguration>(), services.GetRequiredService<IHostEnvironment>());
     client.Timeout = TimeSpan.FromSeconds(30);
-});
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
@@ -41,6 +49,7 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddRazorPages();
 
 var app = builder.Build();
+_ = ObterEnderecoApi(app.Configuration, app.Environment);
 
 if (!app.Environment.IsDevelopment())
 {

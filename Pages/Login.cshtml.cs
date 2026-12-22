@@ -44,7 +44,7 @@ public class LoginModel(ImobApiClient api) : PageModel
                 return Page();
             }
 
-            var usuario = await api.ObterUsuarioPorLoginAsync(login, resultado.Token, ct);
+            var usuario = await api.ObterUsuarioAutenticadoAsync(resultado.Token, ct);
             var expiraEm = resultado.Expiration.ToUniversalTime();
 
             var claims = new List<Claim>
