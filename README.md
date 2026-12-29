@@ -4,7 +4,9 @@ Painel administrativo (ASP.NET Core Razor Pages, .NET 10) auxiliar ao **Imob**. 
 
 ## Autenticação
 
-- O login chama `POST Usuario/Login` com login e senha em JSON e guarda o JWT num cookie de autenticação (criptografado, `HttpOnly`) com a mesma validade do token. Não há repetição automática de tentativas.
+- O login chama `POST Usuario/Login` com login e senha em JSON. O JWT fica em memória no servidor; o navegador recebe um cookie de sessão protegido e `HttpOnly`, que identifica a sessão. Não há repetição automática de tentativas.
+- A sessão termina após 15 minutos sem requisições autenticadas, ao expirar o token da API ou quando a aplicação reinicia. A atividade não prolonga a validade do token. Ao sair, a sessão no servidor também é removida.
+- As sessões são locais ao processo: reinícios e reciclagens exigem novo login. Em ambientes com múltiplas instâncias, as requisições de cada sessão precisam permanecer na mesma instância; ao trocar de instância, o usuário precisará entrar novamente.
 - Só administradores entram: após o login, o app consulta `Repasse/PorCobranca/0` (restrita a administradores na API, mesma verificação do Imob). `403` bloqueia o acesso.
 - Se a API devolver `401` (token expirado), a sessão local é encerrada e o usuário volta ao login. A API limita o login a cinco tentativas por IP por minuto, por instância; em caso de `429`, aguarde antes de tentar novamente.
 

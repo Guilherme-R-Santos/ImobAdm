@@ -21,6 +21,8 @@ static Uri ObterEnderecoApi(IConfiguration configuracao, IHostEnvironment ambien
 }
 
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<ArmazenamentoSessoes>();
 builder.Services.AddHttpClient<ImobApiClient>((services, client) =>
 {
     client.BaseAddress = ObterEnderecoApi(services.GetRequiredService<IConfiguration>(), services.GetRequiredService<IHostEnvironment>());
@@ -38,6 +40,9 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
         options.SlidingExpiration = false;
     });
+
+builder.Services.AddOptions<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme)
+    .Configure<ArmazenamentoSessoes>((options, sessoes) => options.SessionStore = sessoes);
 
 builder.Services.AddAuthorization(options =>
 {

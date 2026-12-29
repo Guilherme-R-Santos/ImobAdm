@@ -2,7 +2,7 @@
 <html lang="pt-br">
 <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>@ViewData["Title"] - ImobAdm</title>
     <link rel="icon" href="~/favicon.ico" />
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
@@ -12,13 +12,17 @@
     var autenticado = User.Identity?.IsAuthenticated == true;
     var paginaAtual = ViewContext.RouteData.Values["page"]?.ToString();
     var slugAtual = ViewContext.RouteData.Values["slug"]?.ToString();
+    var emCadastros = paginaAtual == "/Cadastros/Index";
 }
 <body class="@(autenticado ? "app-body" : "login-body")">
     @if (autenticado)
     {
         <header class="imob-nav">
+            <button type="button" class="imob-menu-toggle" data-bs-toggle="offcanvas" data-bs-target="#menuPrincipal" aria-controls="menuPrincipal" aria-label="Abrir menu de navegação">
+                <span aria-hidden="true">&#9776;</span>
+            </button>
             <a class="imob-nav-logo" asp-page="/Index">
-                <img src="~/Img/LogoImob.png" alt="Imob" />
+                <img src="~/Img/LogoImob.png" alt="Imob - início" />
             </a>
             <span class="imob-nav-title">Administração</span>
             <span class="imob-nav-user">@User.FindFirst("nome")?.Value</span>
@@ -28,17 +32,31 @@
         </header>
 
         <div class="imob-shell">
-            <nav class="imob-menu">
-                <a class="imob-menu-item @(paginaAtual == "/Index" ? "active" : "")" asp-page="/Index">Início</a>
-                <a class="imob-menu-item @(paginaAtual == "/Usuarios/Index" ? "active" : "")" asp-page="/Usuarios/Index">Usuários</a>
-                <a class="imob-menu-item @(paginaAtual?.StartsWith("/Chamados/") == true ? "active" : "")" asp-page="/Chamados/Index">Chamados</a>
-                <a class="imob-menu-item @(paginaAtual == "/Versoes/Index" ? "active" : "")" asp-page="/Versoes/Index">Versões do Imob</a>
-                <div class="imob-menu-group">Cadastros</div>
-                @foreach (var c in ImobAdm.Models.Catalogos.Todos)
-                {
-                    <a class="imob-menu-item sub @(paginaAtual == "/Cadastros/Index" && string.Equals(slugAtual, c.Slug, StringComparison.OrdinalIgnoreCase) ? "active" : "")"
-                       asp-page="/Cadastros/Index" asp-route-slug="@c.Slug">@c.Titulo</a>
-                }
+            <nav class="imob-menu offcanvas-md offcanvas-start" tabindex="-1" id="menuPrincipal" aria-label="Navegação principal">
+                <div class="offcanvas-header imob-menu-header">
+                    <div>
+                        <h2 class="offcanvas-title">Menu</h2>
+                        <span class="imob-menu-user">@User.FindFirst("nome")?.Value</span>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#menuPrincipal" aria-label="Fechar menu"></button>
+                </div>
+                <div class="offcanvas-body imob-menu-body">
+                    <a class="imob-menu-item @(paginaAtual == "/Index" ? "active" : "")" aria-current="@(paginaAtual == "/Index" ? "page" : null)" asp-page="/Index">Início</a>
+                    <a class="imob-menu-item @(paginaAtual == "/Usuarios/Index" ? "active" : "")" aria-current="@(paginaAtual == "/Usuarios/Index" ? "page" : null)" asp-page="/Usuarios/Index">Usuários</a>
+                    <a class="imob-menu-item @(paginaAtual?.StartsWith("/Chamados/") == true ? "active" : "")" aria-current="@(paginaAtual?.StartsWith("/Chamados/") == true ? "page" : null)" asp-page="/Chamados/Index">Chamados</a>
+                    <a class="imob-menu-item @(paginaAtual == "/Versoes/Index" ? "active" : "")" aria-current="@(paginaAtual == "/Versoes/Index" ? "page" : null)" asp-page="/Versoes/Index">Versões do Imob</a>
+                    <button type="button" class="imob-menu-group" data-bs-toggle="collapse" data-bs-target="#menuCadastros" aria-expanded="@(emCadastros ? "true" : "false")" aria-controls="menuCadastros">
+                        Cadastros <span class="imob-menu-chevron" aria-hidden="true"></span>
+                    </button>
+                    <div class="collapse @(emCadastros ? "show" : "")" id="menuCadastros">
+                        @foreach (var c in ImobAdm.Models.Catalogos.Todos)
+                        {
+                            var cadastroAtual = emCadastros && string.Equals(slugAtual, c.Slug, StringComparison.OrdinalIgnoreCase);
+                            <a class="imob-menu-item sub @(cadastroAtual ? "active" : "")" aria-current="@(cadastroAtual ? "page" : null)"
+                               asp-page="/Cadastros/Index" asp-route-slug="@c.Slug">@c.Titulo</a>
+                        }
+                    </div>
+                </div>
             </nav>
             <main role="main" class="imob-content">
                 @if (TempData["Sucesso"] is string sucesso)

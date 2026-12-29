@@ -5,12 +5,14 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ImobAdm.Services;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace ImobAdm.Tests;
@@ -76,13 +78,25 @@ public class HttpIntegrationTests
         private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
     }
 
-    private sealed class Factory(ApiFalsa api) : WebApplicationFactory<Program>
+    private sealed class RelogioTeste : TimeProvider
+    {
+        private DateTimeOffset agora = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => agora;
+        public void Avancar(TimeSpan intervalo) => agora += intervalo;
+    }
+
+    private sealed class Factory(ApiFalsa api, TimeProvider? relogio = null) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
             builder.ConfigureTestServices(services =>
             {
+                if (relogio is not null)
+                {
+                    services.RemoveAll<TimeProvider>();
+                    services.AddSingleton(relogio);
+                }
                 services.RemoveAll<ImobApiClient>();
                 services.AddHttpClient<ImobApiClient>(client => client.BaseAddress = new Uri("https://api.example/"))
                     .ConfigurePrimaryHttpMessageHandler(() => api);
@@ -114,6 +128,109 @@ public class HttpIntegrationTests
         {
             ["__RequestVerificationToken"] = Antiforgery(html), ["Login"] = login, ["Senha"] = senha
         }));
+    }
+
+    [Fact]
+    public async Task SessaoExpiraPorInatividadeMesmoAposAtividadeAnterior()
+    {
+        var relogio = new RelogioTeste();
+        using var factory = new Factory(new ApiFalsa(), relogio);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        Assert.Equal(HttpStatusCode.Redirect, (await Login(client)).StatusCode);
+        relogio.Avancar(TimeSpan.FromMinutes(14));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/Versoes")).StatusCode);
+        relogio.Avancar(TimeSpan.FromMinutes(14));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/Versoes")).StatusCode);
+        relogio.Avancar(TimeSpan.FromMinutes(15));
+        var resposta = await client.GetAsync("/Versoes");
+        Assert.Equal(HttpStatusCode.Redirect, resposta.StatusCode);
+        Assert.Equal("/Login", resposta.Headers.Location!.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task AtividadeNaoProlongaValidadeDoToken()
+    {
+        var relogio = new RelogioTeste();
+        using var factory = new Factory(new ApiFalsa(), relogio);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        Assert.Equal(HttpStatusCode.Redirect, (await Login(client)).StatusCode);
+        for (var i = 0; i < 4; i++)
+        {
+            relogio.Avancar(TimeSpan.FromMinutes(14));
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/Versoes")).StatusCode);
+        }
+        relogio.Avancar(TimeSpan.FromMinutes(5));
+        Assert.Equal(HttpStatusCode.Redirect, (await client.GetAsync("/Versoes")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ReinicioInvalidaCookieDaSessaoAnterior()
+    {
+        using var primeira = new Factory(new ApiFalsa());
+        using var client = primeira.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var respostaLogin = await Login(client);
+        var cookie = respostaLogin.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith("ImobAdm.Auth=")).Split(';')[0];
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/Versoes")).StatusCode);
+
+        using var reiniciada = new Factory(new ApiFalsa());
+        using var novoCliente = reiniciada.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = false });
+        var opcoes = reiniciada.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(CookieAuthenticationDefaults.AuthenticationScheme);
+        Assert.NotNull(opcoes.TicketDataFormat.Unprotect(cookie["ImobAdm.Auth=".Length..]));
+        using var requisicao = new HttpRequestMessage(HttpMethod.Get, "/Versoes");
+        requisicao.Headers.Add("Cookie", cookie);
+        var resposta = await novoCliente.SendAsync(requisicao);
+        Assert.Equal(HttpStatusCode.Redirect, resposta.StatusCode);
+        Assert.Equal("/Login", resposta.Headers.Location!.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task LogoutInvalidaCopiaDoCookieNoServidor()
+    {
+        using var factory = new Factory(new ApiFalsa());
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var respostaLogin = await Login(client);
+        var cookie = respostaLogin.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith("ImobAdm.Auth=")).Split(';')[0];
+        var pagina = await client.GetStringAsync("/");
+        var saida = await client.PostAsync("/Logout", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = Antiforgery(pagina)
+        }));
+        Assert.Equal(HttpStatusCode.Redirect, saida.StatusCode);
+        using var outroCliente = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = false });
+        using var requisicao = new HttpRequestMessage(HttpMethod.Get, "/Versoes");
+        requisicao.Headers.Add("Cookie", cookie);
+        Assert.Equal(HttpStatusCode.Redirect, (await outroCliente.SendAsync(requisicao)).StatusCode);
+    }
+
+    [Fact]
+    public async Task NavegacaoAutenticadaPreservaLinksEIdentificaPaginaAtual()
+    {
+        using var factory = new Factory(new ApiFalsa());
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var login = await client.GetStringAsync("/Login");
+        Assert.DoesNotContain("id=\"menuPrincipal\"", login);
+        Assert.Equal(HttpStatusCode.Redirect, (await Login(client)).StatusCode);
+
+        var inicio = WebUtility.HtmlDecode(await client.GetStringAsync("/"));
+        Assert.Contains("data-bs-target=\"#menuPrincipal\"", inicio);
+        Assert.Contains("id=\"menuPrincipal\"", inicio);
+        Assert.Contains("data-bs-dismiss=\"offcanvas\"", inicio);
+        Assert.Matches("aria-current=\"page\"[^>]*href=\"/\"", inicio);
+        Assert.Contains("href=\"/Usuarios\"", inicio);
+        Assert.Contains("href=\"/Chamados\"", inicio);
+        Assert.Contains("href=\"/Versoes\"", inicio);
+        Assert.Contains("data-bs-toggle=\"collapse\" data-bs-target=\"#menuCadastros\" aria-expanded=\"false\" aria-controls=\"menuCadastros\"", inicio);
+        Assert.Matches("class=\"collapse\\s*\" id=\"menuCadastros\"", inicio);
+        foreach (var cadastro in ImobAdm.Models.Catalogos.Todos)
+            Assert.Contains($"href=\"/Cadastros/{cadastro.Slug}\"", inicio);
+        Assert.Contains("action=\"/Logout\"", inicio);
+
+        var detalhe = WebUtility.HtmlDecode(await client.GetStringAsync("/Chamados/Detalhe/9"));
+        Assert.Matches("aria-current=\"page\"[^>]*href=\"/Chamados\"", detalhe);
+        var cadastroAtual = WebUtility.HtmlDecode(await client.GetStringAsync("/Cadastros/tipos-usuario"));
+        Assert.Contains("data-bs-toggle=\"collapse\" data-bs-target=\"#menuCadastros\" aria-expanded=\"true\" aria-controls=\"menuCadastros\"", cadastroAtual);
+        Assert.Contains("class=\"collapse show\" id=\"menuCadastros\"", cadastroAtual);
+        Assert.Matches("aria-current=\"page\"[^>]*href=\"/Cadastros/tipos-usuario\"", cadastroAtual);
     }
 
     [Theory]
