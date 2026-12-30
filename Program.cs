@@ -1,7 +1,9 @@
+using System.Net;
 using ImobAdm.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -19,6 +21,24 @@ static Uri ObterEnderecoApi(IConfiguration configuracao, IHostEnvironment ambien
         throw new InvalidOperationException("ImobApi:BaseUrl inválida; fora do desenvolvimento é obrigatório usar HTTPS, sem credenciais, consulta ou fragmento na URL.");
     return apiUri;
 }
+
+// Confia apenas nos proxies explicitamente configurados em ProxyReverso:ProxiesConfiaveis (ex.: gateway do Docker).
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+
+    var proxies = builder.Configuration["ProxyReverso:ProxiesConfiaveis"];
+    if (!string.IsNullOrWhiteSpace(proxies))
+    {
+        foreach (var item in proxies.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (IPAddress.TryParse(item, out var ip))
+                options.KnownProxies.Add(ip);
+        }
+    }
+});
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -55,6 +75,8 @@ builder.Services.AddRazorPages();
 
 var app = builder.Build();
 _ = ObterEnderecoApi(app.Configuration, app.Environment);
+
+app.UseForwardedHeaders();
 
 if (!app.Environment.IsDevelopment())
 {

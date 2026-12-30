@@ -1,6 +1,7 @@
 **/.classpath
 **/.dockerignore
 **/.env
+**/.env.*
 **/.git
 **/.gitignore
 **/.project
@@ -14,13 +15,17 @@
 **/azds.yaml
 **/bin
 **/charts
+**/compose*.yaml
+**/compose*.yml
 **/docker-compose*
 **/Dockerfile*
 **/node_modules
 **/npm-debug.log
 **/obj
 **/secrets.dev.yaml
+**/session-state
 **/values.dev.yaml
+**/appsettings.Development.json
 LICENSE
 README.md
 !**/.gitignore
